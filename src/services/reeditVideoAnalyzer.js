@@ -1,5 +1,5 @@
 /**
- * project:re-edit — per-shot VIDEO analyzer (Gemini 2.5).
+ * project:re-edit — per-shot VIDEO analyzer (Gemini 4 Neon).
  *
  * This is the complement to reeditCaptioner.js. Captioner looks at a
  * single JPEG thumbnail; this one feeds the entire shot clip (video +
@@ -13,7 +13,7 @@
  *      reeditEdlToTimeline does it).
  *   2. Read it back as a data URL through the main-process IPC (the
  *      comfystudio:// protocol isn't fetch-able from the renderer).
- *   3. Send video + structured prompt to Gemini 2.5 Flash with
+ *   3. Send video + structured prompt to Gemini 4 Neon with
  *      responseMimeType='application/json' so the model can't decorate
  *      the output with prose / markdown fences.
  *   4. Optionally embed the same clip with Gemini Embedding 2 for
@@ -27,6 +27,7 @@
 
 import {
   geminiChatCompletion,
+  normalizeGeminiTextModel,
   geminiEmbedMedia,
   INLINE_BYTE_LIMIT,
 } from './geminiClient'
@@ -296,9 +297,9 @@ function requireGeminiKey() {
  * `{ id, tcIn, tcOut }`; everything else is derived from the project /
  * source video.
  *
- * `modelOverride` lets the caller swap in gemini-2.5-pro for the handful
- * of shots where Flash gets confused (fast cuts, heavy motion blur) —
- * Flash handles ~95% of ad shots at a fraction of the price.
+ * `modelOverride` lets the caller pass a specific model id. Gemini text
+ * ids resolve to Gemini 4 Neon (see normalizeGeminiTextModel), which
+ * handles every shot since the 2026-12-08 switch.
  */
 export async function analyzeSceneVideo(scene, {
   sourceVideoPath,
@@ -355,7 +356,7 @@ export async function analyzeSceneVideo(scene, {
     temperature,
     maxTokens,
     responseMimeType: 'application/json',
-    thinkingBudget: 0,
+    thinkingLevel: 'low',
   })
 
   const rawText = response?.choices?.[0]?.message?.content || ''
@@ -618,7 +619,7 @@ export async function analyzeOverallVideo({
     temperature,
     maxTokens,
     responseMimeType: 'application/json',
-    thinkingBudget: 0,
+    thinkingLevel: 'low',
   })
 
   const rawText = response?.choices?.[0]?.message?.content || ''
@@ -708,10 +709,12 @@ export async function pingGemini() {
   const settings = requireGeminiKey()
   const res = await geminiChatCompletion({
     apiKey: settings.geminiApiKey,
-    model: settings.geminiModel || 'gemini-2.5-flash',
+    model: normalizeGeminiTextModel(settings.geminiModel),
     messages: [{ role: 'user', content: 'Reply with exactly: OK' }],
     temperature: 0,
-    maxTokens: 8,
+    // Gemini 4 Neon always spends some tokens thinking, so leave room
+    // above the two-letter answer.
+    maxTokens: 256,
   })
   const text = (res?.choices?.[0]?.message?.content || '').trim()
   return { ok: /ok/i.test(text), raw: text, backend: LLM_BACKENDS.GEMINI }

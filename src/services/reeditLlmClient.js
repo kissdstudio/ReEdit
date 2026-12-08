@@ -13,7 +13,13 @@
 
 import lmstudio from './lmstudio'
 import { anthropicChatCompletion, ANTHROPIC_MODELS } from './anthropicClient'
-import { geminiChatCompletion, GEMINI_MODELS, GEMINI_EMBEDDING_MODELS } from './geminiClient'
+import {
+  geminiChatCompletion,
+  normalizeGeminiTextModel,
+  DEFAULT_GEMINI_TEXT_MODEL,
+  GEMINI_MODELS,
+  GEMINI_EMBEDDING_MODELS,
+} from './geminiClient'
 
 export const LLM_BACKENDS = {
   LM_STUDIO: 'lm-studio',
@@ -39,10 +45,10 @@ const DEFAULT_SETTINGS = {
   backend: LLM_BACKENDS.LM_STUDIO,
   anthropicModel: 'claude-sonnet-4-6',
   anthropicApiKey: '',
-  geminiModel: 'gemini-3.5-flash',
-  geminiAnalysisModel: 'gemini-3.5-flash',
-  geminiProposalModel: 'gemini-3.5-flash',
-  geminiReviewModel: 'gemini-3.5-flash',
+  geminiModel: DEFAULT_GEMINI_TEXT_MODEL,
+  geminiAnalysisModel: DEFAULT_GEMINI_TEXT_MODEL,
+  geminiProposalModel: DEFAULT_GEMINI_TEXT_MODEL,
+  geminiReviewModel: DEFAULT_GEMINI_TEXT_MODEL,
   geminiEmbeddingModel: 'gemini-embedding-2',
   geminiApiKey: '',
   // When true, the proposer attaches the source video to the user
@@ -116,23 +122,20 @@ async function pickLmStudioChatModel(preferVision = false) {
 // `task` when they care; if they don't, we fall back to the legacy
 // `geminiModel` field so old code paths keep working.
 export function resolveGeminiModelForTask(settings, task) {
+  // Every Gemini text task runs on Gemini 4 Neon. Settings saved before
+  // the switch (3.5 Flash, 2.5 Pro, ...) still load and resolve to Neon.
   if (task === LLM_TASKS.ANALYSIS) {
-    return settings.geminiAnalysisModel || settings.geminiModel || 'gemini-3.5-flash'
+    return normalizeGeminiTextModel(settings.geminiAnalysisModel || settings.geminiModel)
   }
   if (task === LLM_TASKS.PROPOSAL) {
-    // 3.5 Flash beats 3.1 Pro on Google's published benchmarks, so the
-    // proposer uses it too instead of the older 2.5 Pro thinking model
-    // we used to default to. Users on a 2.5/Pro override are unaffected.
-    return settings.geminiProposalModel || settings.geminiModel || 'gemini-3.5-flash'
+    return normalizeGeminiTextModel(settings.geminiProposalModel || settings.geminiModel)
   }
   if (task === LLM_TASKS.REVIEW) {
-    // Review (internal Sundogs-style AI review of the new cut) used to
-    // piggyback on the Analysis model. Now it gets its own slot so the
-    // user can pick a higher-fidelity model for the one-off review pass
-    // without paying for it on every per-shot caption.
-    return settings.geminiReviewModel || settings.geminiAnalysisModel || settings.geminiModel || 'gemini-3.5-flash'
+    // Review (internal Sundogs-style AI review of the new cut) has its
+    // own slot so it can diverge from Analysis if more models return.
+    return normalizeGeminiTextModel(settings.geminiReviewModel || settings.geminiAnalysisModel || settings.geminiModel)
   }
-  return settings.geminiModel || 'gemini-3.5-flash'
+  return normalizeGeminiTextModel(settings.geminiModel)
 }
 
 /**
@@ -190,4 +193,4 @@ export async function chatCompletion({
 
 // Re-export so the settings modal can show the model picker without
 // importing anthropicClient / geminiClient directly.
-export { ANTHROPIC_MODELS, GEMINI_MODELS, GEMINI_EMBEDDING_MODELS }
+export { ANTHROPIC_MODELS, GEMINI_MODELS, GEMINI_EMBEDDING_MODELS, normalizeGeminiTextModel }
