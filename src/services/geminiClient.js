@@ -23,6 +23,38 @@
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta'
 
+// Every Gemini text / video-analysis call runs on Gemini 4 Neon since
+// 2026-12-08 (it replaced 3.5 Flash as the default and as the only
+// choice in Settings). Neon reads text, images, video, audio and PDF and
+// writes text only.
+export const DEFAULT_GEMINI_TEXT_MODEL = 'gemini-4-neon'
+
+// Gemini 4 Neon thinking levels. `thinkingBudget` and "minimal" return
+// HTTP 400 on Neon, so callers pick a level instead.
+export const GEMINI_THINKING_LEVELS = ['low', 'medium', 'high', 'xhigh']
+
+/**
+ * Map a saved or requested Gemini model id to the one we actually call.
+ * Settings saved before the Neon switch hold ids like gemini-3.5-flash or
+ * gemini-2.5-pro; those (and any other Gemini text model) resolve to
+ * Gemini 4 Neon. Embedding, image (incl. Nano Banana), TTS, Live, audio, Veo and Omni ids
+ * are left alone, as are non-Gemini ids.
+ */
+export function normalizeGeminiTextModel(model) {
+  const id = String(model || '').trim()
+  if (!id) return DEFAULT_GEMINI_TEXT_MODEL
+  if (/^gemini-/i.test(id) && !/(embedding|image|banana|tts|live|audio|veo|omni)/i.test(id)) {
+    return DEFAULT_GEMINI_TEXT_MODEL
+  }
+  return id
+}
+
+function normalizeThinkingLevel(level) {
+  const value = String(level || '').trim().toLowerCase()
+  if (value === 'minimal' || value === 'none' || value === 'off') return 'low'
+  return GEMINI_THINKING_LEVELS.includes(value) ? value : 'low'
+}
+
 // Inline base64 request bodies are capped at 20 MB total by the Gemini
 // API. We pad a little for JSON overhead so a single shot's video can
 // always be sent inline without bumping into the ceiling; anything
@@ -186,16 +218,15 @@ export async function geminiChatCompletion({
   temperature = 0.3,
   maxTokens = 4000,
   responseMimeType,
-  // Gemini 2.5 (Flash and Pro) enable internal reasoning by default and
-  // that "thinking" burns output tokens before any visible response
-  // starts. For a structured-JSON task like the shot analyzer we don't
-  // want reasoning tokens — they just eat our maxOutputTokens budget
-  // and leave an empty `content` when the budget is tight. Default to
-  // disabled; callers that genuinely want reasoning can pass a budget.
-  thinkingBudget = 0,
+  // Gemini 4 Neon always thinks, and thinking burns output tokens before
+  // any visible response starts. For structured-JSON tasks like the shot
+  // analyzer we want as little reasoning as possible, so default to the
+  // lowest level Neon accepts ("low"). Neon rejects `thinkingBudget` and
+  // the "minimal" level with HTTP 400, so neither is ever sent.
+  thinkingLevel = 'low',
 }) {
   if (!apiKey) throw new Error('Missing Gemini API key — open Settings → LLM to paste one.')
-  if (!model) throw new Error('Missing Gemini model id.')
+  model = normalizeGeminiTextModel(model)
 
   const { system, messages: rest } = joinSystem(messages)
   const contents = convertContents(rest)
@@ -212,21 +243,7 @@ export async function geminiChatCompletion({
   // prompt hint — the field below makes the model refuse to emit prose
   // around the object, which the captioner/analyzer paths rely on.
   if (responseMimeType) body.generationConfig.responseMimeType = responseMimeType
-  // thinkingConfig on 2.5 / 3.x models: Flash accepts budget=0
-  // (disabled); Pro and Ultra reject it with "Budget 0 is invalid.
-  // This model only works in thinking mode." Detect thinking-only
-  // models and drop the thinkingConfig entirely so the API picks its
-  // default dynamic budget. Anything non-zero is honoured as-is for
-  // every model.
-  const isThinkingOnlyModel = /\b(pro|ultra)\b/i.test(model)
-  if (thinkingBudget !== undefined) {
-    if (isThinkingOnlyModel && thinkingBudget === 0) {
-      // Skip thinkingConfig entirely — Pro / Ultra default to dynamic
-      // thinking, which is the only mode they support.
-    } else {
-      body.generationConfig.thinkingConfig = { thinkingBudget }
-    }
-  }
+  body.generationConfig.thinkingConfig = { thinkingLevel: normalizeThinkingLevel(thinkingLevel) }
 
   const url = `${GEMINI_BASE}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`
   const data = await postJson(url, body)
@@ -367,23 +384,13 @@ export async function geminiUploadFile({ apiKey, bytes, mimeType, displayName })
 
 export { INLINE_BYTE_LIMIT }
 
-// Updated alongside the Anthropic list. 2.5 Flash is the default
-// workhorse for per-shot video analysis (cheap, native video);
-// 2.5 Pro for creative reasoning that mixes brief + shots. 3.0 Pro
-// and 3.0 Ultra are the latest generation — use them when the proposal
-// quality matters more than cost. If an id isn't enabled on your
-// project the API returns a clear 404; switch to a lower-tier model
-// in Settings until Google enables it.
+// Gemini text models offered in Settings. Since 2026-12-08 every Gemini
+// text / video-analysis call runs on Gemini 4 Neon; older ids saved in
+// settings resolve to it through normalizeGeminiTextModel().
 // Embedding 2 is preview-only as of March 2026 — kept separate because
 // it's only used by the embedding calls, never by chatCompletion.
 export const GEMINI_MODELS = [
-  { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash', blurb: 'Default. Released May 2026 at I/O — beats 3.1 Pro on agentic + coding. Native video, 1M ctx. $1.50/M in, $9/M out.' },
-  { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite', blurb: 'Cheapest 3.x. Use when latency + cost matter more than reasoning depth.' },
-  { id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash (preview)', blurb: 'Older 3.x flash preview, kept for fallback if 3.5 is unstable on your project.' },
-  { id: 'gemini-3-pro', label: 'Gemini 3 Pro', blurb: 'Strongest reasoning in the 3.x line so far. Requires project access.' },
-  { id: 'gemini-3-ultra', label: 'Gemini 3 Ultra', blurb: 'Top-tier. Use only when final-cut quality justifies the cost.' },
-  { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', blurb: 'Previous default. Kept for projects pinned to 2.5.' },
-  { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', blurb: 'Older proposer default. Thinking mode by default.' },
+  { id: 'gemini-4-neon', label: 'Gemini 4 Neon', blurb: 'Default for analysis, proposals and review. Native video, image, audio and PDF input; text output. $3/M in, $15/M out (thinking included).' },
 ]
 
 export const GEMINI_EMBEDDING_MODELS = [

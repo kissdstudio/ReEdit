@@ -203,7 +203,7 @@ export async function generateAiSundogsReview({
         temperature,
         maxTokens,
         responseMimeType: 'application/json',
-        thinkingBudget: 0,
+        thinkingLevel: 'low',
       })
       lastErr = null
       break

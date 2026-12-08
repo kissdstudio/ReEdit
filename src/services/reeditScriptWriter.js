@@ -289,7 +289,7 @@ export async function generateVoiceoverScriptDraft({
       temperature,
       maxTokens,
       responseMimeType: 'application/json',
-      thinkingBudget: 0,
+      thinkingLevel: 'low',
     })
     const rawText = response?.choices?.[0]?.message?.content || ''
     if (!rawText) {

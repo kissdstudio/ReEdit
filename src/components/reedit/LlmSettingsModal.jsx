@@ -6,6 +6,7 @@ import {
   ANTHROPIC_MODELS,
   GEMINI_MODELS,
   GEMINI_EMBEDDING_MODELS,
+  normalizeGeminiTextModel,
 } from '../../services/reeditLlmClient'
 
 /**
@@ -18,13 +19,11 @@ import {
  * to Electron safeStorage is a todo before this ships externally.
  */
 function LlmSettingsModal({ isOpen, settings, onClose, onSave }) {
-  // Defaults for the two Gemini task-specific models. As of May 2026
-  // both default to gemini-3.5-flash — it beats Gemini 3.1 Pro on
-  // agentic + coding benchmarks while staying flash-priced, so there's
-  // no reason to keep the proposer on the older 2.5 Pro thinking model
-  // anymore. Users with persisted overrides keep their picks.
-  const defaultAnalysis = settings?.geminiAnalysisModel || settings?.geminiModel || 'gemini-3.5-flash'
-  const defaultProposal = settings?.geminiProposalModel || 'gemini-3.5-flash'
+  // Defaults for the two Gemini task-specific models. Since 2026-12-08
+  // both run on Gemini 4 Neon; older saved picks (3.5 Flash, 2.5 Pro,
+  // ...) resolve to Neon so the selection matches what is called.
+  const defaultAnalysis = normalizeGeminiTextModel(settings?.geminiAnalysisModel || settings?.geminiModel)
+  const defaultProposal = normalizeGeminiTextModel(settings?.geminiProposalModel)
 
   const [backend, setBackend] = useState(settings?.backend || LLM_BACKENDS.LM_STUDIO)
   const [anthropicModel, setAnthropicModel] = useState(settings?.anthropicModel || ANTHROPIC_MODELS[0].id)
@@ -44,8 +43,8 @@ function LlmSettingsModal({ isOpen, settings, onClose, onSave }) {
     setBackend(settings?.backend || LLM_BACKENDS.LM_STUDIO)
     setAnthropicModel(settings?.anthropicModel || ANTHROPIC_MODELS[0].id)
     setAnthropicApiKey(settings?.anthropicApiKey || '')
-    setGeminiAnalysisModel(settings?.geminiAnalysisModel || settings?.geminiModel || 'gemini-3.5-flash')
-    setGeminiProposalModel(settings?.geminiProposalModel || 'gemini-3.5-flash')
+    setGeminiAnalysisModel(normalizeGeminiTextModel(settings?.geminiAnalysisModel || settings?.geminiModel))
+    setGeminiProposalModel(normalizeGeminiTextModel(settings?.geminiProposalModel))
     setGeminiEmbeddingModel(settings?.geminiEmbeddingModel || GEMINI_EMBEDDING_MODELS[GEMINI_EMBEDDING_MODELS.length - 1].id)
     setGeminiApiKey(settings?.geminiApiKey || '')
     setGeminiSendSourceVideo(Boolean(settings?.geminiSendSourceVideo))
@@ -190,9 +189,8 @@ function LlmSettingsModal({ isOpen, settings, onClose, onSave }) {
 
           {backend === LLM_BACKENDS.GEMINI && (
             <>
-              {/* Two task-specific pickers: analysis runs per shot
-                  (prefer Flash for cost), proposal runs once per
-                  re-edit (prefer Pro for reasoning). */}
+              {/* Two task-specific pickers: analysis runs per shot,
+                  proposal runs once per re-edit. Both use Gemini 4 Neon. */}
               <div>
                 <label className="block text-[11px] uppercase tracking-wider text-sf-text-muted mb-2">Analysis model <span className="normal-case text-sf-text-muted/70">· per-shot video analysis</span></label>
                 <div className="space-y-1.5">

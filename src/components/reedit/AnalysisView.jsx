@@ -4,7 +4,7 @@ import useProjectStore from '../../stores/projectStore'
 import { captionScenes, pickVisionModelId, analyzeOverallAd } from '../../services/reeditCaptioner'
 import { resolveActiveClipPath } from '../../services/reeditVideoAnalyzer'
 import { useLlmSettings } from '../../hooks/useLlmSettings'
-import { LLM_BACKENDS, BACKEND_LABELS, ANTHROPIC_MODELS, GEMINI_MODELS } from '../../services/reeditLlmClient'
+import { LLM_BACKENDS, BACKEND_LABELS, ANTHROPIC_MODELS, GEMINI_MODELS, normalizeGeminiTextModel } from '../../services/reeditLlmClient'
 import LlmSettingsModal from './LlmSettingsModal'
 import OptimizeFootageCell, { shotHasGraphics, OPTIMIZE_STAGE_LABEL } from './OptimizeFootageCell'
 import { getActiveHttpBaseSync, getActiveComfyIpcContext } from '../../services/localComfyConnection'
@@ -536,7 +536,7 @@ function AnalysisView() {
           : llmSettings?.backend === LLM_BACKENDS.ANTHROPIC
             ? ' Check that the Claude API key is valid in Settings → LLM.'
             : llmSettings?.backend === LLM_BACKENDS.GEMINI
-              ? ' Check that the Gemini API key is valid and that the project has quota for gemini-2.5-flash video input.'
+              ? ' Check that the Gemini API key is valid and that the project has quota for gemini-4-neon video input.'
               : ''
         setCaptionError((err?.message || 'Captioning failed.') + backendHint)
       }
@@ -884,7 +884,7 @@ function AnalysisView() {
             const label = backend === LLM_BACKENDS.ANTHROPIC
               ? (ANTHROPIC_MODELS.find((m) => m.id === llmSettings.anthropicModel)?.label || 'Claude')
               : backend === LLM_BACKENDS.GEMINI
-                ? (GEMINI_MODELS.find((m) => m.id === (llmSettings.geminiAnalysisModel || llmSettings.geminiModel))?.label || 'Gemini')
+                ? (GEMINI_MODELS.find((m) => m.id === normalizeGeminiTextModel(llmSettings.geminiAnalysisModel || llmSettings.geminiModel))?.label || 'Gemini')
                 : BACKEND_LABELS[LLM_BACKENDS.LM_STUDIO]
             return (
               <button
